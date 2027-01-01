@@ -1,47 +1,59 @@
-from datetime import timedelta
-
 from fastapi import HTTPException, status
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 
 from app.core.auth import create_access_token
-from app.core.config import settings
-from app.schemas.user_schema import UserCreate, Token, UserLogin
-from app.models import user_model
+from app.core.rate_limit import login_limiter
 from app.core.security import hash_password, verify_password
+from app.models.user_model import User
+from app.schemas.user_schema import Token, UserCreate, UserLogin
+
+# Checked when the account does not exist, so that response times do not
+# reveal which email addresses are registered.
+_DUMMY_HASH = hash_password("no-such-user")
 
 
-async def create_user(user_data: UserCreate, db: AsyncSession):
+async def _ensure_available(user_data: UserCreate, db: AsyncSession):
     result = await db.execute(
-        select(user_model.User).where(user_model.User.email == user_data.email)
+        select(User.id).where(func.lower(User.email) == user_data.email).limit(1)
     )
-
-    existing_user = result.scalars().first()
-    if existing_user:
+    if result.first():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email already exists",
         )
 
     result = await db.execute(
-        select(user_model.User).where(user_model.User.username == user_data.username)
+        select(User.id).where(User.username == user_data.username)
     )
-
-    existing_user = result.scalars().first()
-    if existing_user:
+    if result.first():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Username already exists",
         )
 
-    new_user = user_model.User(
+
+async def create_user(user_data: UserCreate, db: AsyncSession):
+    await _ensure_available(user_data, db)
+
+    # Hashing is deliberately slow, so keep it off the event loop.
+    new_user = User(
         username=user_data.username,
         email=user_data.email,
-        hashed_password=hash_password(user_data.password),
+        hashed_password=await run_in_threadpool(hash_password, user_data.password),
     )
-
     db.add(new_user)
-    await db.commit()
+
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Someone registered the same details after the check above.
+        await db.rollback()
+        await _ensure_available(user_data, db)
+        raise
+
     await db.refresh(new_user)
     return new_user
 
@@ -50,26 +62,33 @@ async def login_user(
     user_data: UserLogin,
     db: AsyncSession,
 ) -> Token:
-    result = await db.execute(
-        select(user_model.User).where(
-            user_model.User.email == user_data.email,
-        ),
-    )
+    email = user_data.email.lower()
+    login_limiter.record(email)
 
+    # Older accounts may differ only by capitalisation; prefer an exact match.
+    result = await db.execute(
+        select(User)
+        .where(func.lower(User.email) == email)
+        .order_by((User.email == user_data.email).desc(), User.id)
+        .limit(1)
+    )
     user = result.scalars().first()
 
-    if not user or not verify_password(user_data.password, user.hashed_password):
+    password_matches = await run_in_threadpool(
+        verify_password,
+        user_data.password,
+        user.hashed_password if user else _DUMMY_HASH,
+    )
+
+    if not user or not password_matches:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
         )
 
-    access_token_expires = timedelta(minutes=settings.access_token_expire_minutes)
+    login_limiter.reset(email)
 
-    access_token = create_access_token(
-        data={"sub": str(user.id)},
-        expires_delta=access_token_expires,
+    return Token(
+        access_token=create_access_token(data={"sub": str(user.id)}),
+        token_type="bearer",
     )
-
-    return Token(access_token=access_token, token_type="bearer")
-
