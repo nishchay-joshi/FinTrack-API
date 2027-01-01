@@ -40,7 +40,7 @@ async def get_all_categories(
     db: AsyncSession,
 ):
     result = await db.execute(
-        select(Category).where(Category.user_id == current_user.id)
+        select(Category).where(Category.user_id == current_user.id).order_by(Category.id)
     )
 
     return result.scalars().all()
@@ -55,7 +55,7 @@ async def delete_category(
         select(Category).where(
             Category.id == category_id,
             Category.user_id == current_user.id,
-        )
+        ).with_for_update()
     )
 
     category = result.scalars().first()

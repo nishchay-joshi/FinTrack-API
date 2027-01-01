@@ -1,7 +1,8 @@
 from __future__ import annotations
 from datetime import UTC, datetime
+from decimal import Decimal
 
-from sqlalchemy import DateTime, Integer, String, Float, ForeignKey, Enum
+from sqlalchemy import DateTime, Integer, String, Numeric, ForeignKey, Enum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -26,7 +27,7 @@ class Transaction(Base):
         nullable=True,
         index=True,
     )
-    amount: Mapped[float] = mapped_column(Float, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
     transaction_type: Mapped[TransactionType] = mapped_column(
         Enum(TransactionType,
@@ -37,7 +38,10 @@ class Transaction(Base):
     transfer_group_id: Mapped[str | None] = mapped_column(
         String(36),
         nullable=True,
+        index=True,
     )
+    # Set on transfers only: "out" for the source wallet, "in" for the destination.
+    transfer_direction: Mapped[str | None] = mapped_column(String(3), nullable=True)
     note: Mapped[str | None] = mapped_column(String(50), nullable=True, default=None)
 
     user: Mapped["User"] = relationship(back_populates="transactions")

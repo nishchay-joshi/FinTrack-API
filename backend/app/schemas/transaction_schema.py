@@ -1,15 +1,15 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
-from app.models.enums import TransactionType
-from app.schemas.common import DbId, Note
+from app.models.enums import TransactionType, TransferDirection
+from app.schemas.common import DbId, Money, Note
 
 
 class TransactionCreate(BaseModel):
     wallet_id: DbId
     category_id: DbId | None = None
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: Money
     transaction_type: TransactionType
     note: Note = None
 
@@ -22,6 +22,7 @@ class TransactionResponse(BaseModel):
     category_id: int | None
     amount: float
     transaction_type: TransactionType
+    transfer_direction: TransferDirection | None
     note: str | None
     timestamp: datetime
 
@@ -30,7 +31,7 @@ class TransactionUpdate(BaseModel):
     # Omitted fields are left unchanged; only category and note accept null.
     wallet_id: DbId = None
     category_id: DbId | None = None
-    amount: float = Field(default=None, gt=0, allow_inf_nan=False)
+    amount: Money = None
     transaction_type: TransactionType = None
     note: Note = None
 
@@ -38,5 +39,5 @@ class TransactionUpdate(BaseModel):
 class TransferCreate(BaseModel):
     source_wallet_id: DbId
     destination_wallet_id: DbId
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: Money
     note: Note = None

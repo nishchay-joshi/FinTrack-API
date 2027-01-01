@@ -2,6 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from app.models.transaction_model import Transaction
 from app.models.wallet_model import Wallet
 from app.models.user_model import User
 from app.schemas.wallet_schema import WalletCreate, WalletUpdate
@@ -38,7 +39,7 @@ async def create_wallet(
 
 async def get_all_wallets(user: User, db: AsyncSession):
     result = await db.execute(
-        select(Wallet).where(Wallet.user_id == user.id)
+        select(Wallet).where(Wallet.user_id == user.id).order_by(Wallet.id)
     )
 
     wallets_list = result.scalars().all()
@@ -63,13 +64,23 @@ async def get_wallet(wallet_id: int, current_user: User, db: AsyncSession):
 async def delete_wallet(wallet_id: int, current_user: User, db: AsyncSession):
     result = await db.execute(
         select(Wallet).where(Wallet.id == wallet_id,
-                             Wallet.user_id == current_user.id)
+                             Wallet.user_id == current_user.id).with_for_update()
     )
 
     wallet = result.scalars().first()
 
     if not wallet:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wallet not found")
+
+    result = await db.execute(
+        select(Transaction.id).where(Transaction.wallet_id == wallet.id).limit(1)
+    )
+
+    if result.first():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This wallet still has transactions. Delete them before deleting the wallet.",
+        )
 
     await db.delete(wallet)
     await db.commit()

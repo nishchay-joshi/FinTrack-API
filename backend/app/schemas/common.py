@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import Path
@@ -8,6 +9,9 @@ MAX_ID = 2_147_483_647
 
 DbId = Annotated[int, Field(ge=1, le=MAX_ID)]
 PathId = Annotated[int, Path(ge=1, le=MAX_ID)]
+
+# Exact amounts with at most two decimal places, matching the amount column.
+Money = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2, allow_inf_nan=False)]
 
 
 def _blank_to_none(value: str | None) -> str | None:

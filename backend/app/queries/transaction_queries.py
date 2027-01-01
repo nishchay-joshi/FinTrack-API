@@ -52,6 +52,7 @@ async def get_recent_transactions(
             Transaction.user_id == current_user.id,
         ).order_by(
             Transaction.timestamp.desc(),
+            Transaction.id.desc(),
         ).limit(limit)
     )
 
