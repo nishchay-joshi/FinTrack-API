@@ -7,6 +7,11 @@ class TransactionType(str, Enum):
     TRANSFER = "transfer"
 
 
+class TransferDirection(str, Enum):
+    IN = "in"
+    OUT = "out"
+
+
 class CategoryIcon(str, Enum):
     TAG = "Tag"
     UTENSILS = "UtensilsCrossed"

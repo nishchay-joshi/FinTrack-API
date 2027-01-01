@@ -1,64 +1,55 @@
-import { useEffect, useState } from "react";
-import api from "../services/api";
+import { useState } from "react";
+import api, { getErrorMessage } from "../services/api";
+import { useFetch } from "../hooks/useFetch";
+import PageStatus from "../components/common/PageStatus";
 import TransactionTable from "../components/transactions/TransactionTable";
 import TransactionModal from "../components/modals/TransactionModal";
 import TransferModal from "../components/modals/TransferModal";
 import "../styles/transactions.css";
 
+async function fetchTransactionData() {
+    const [transactions, wallets, categories] = await Promise.all([
+        api.get("/api/transaction/"),
+        api.get("/api/wallet/"),
+        api.get("/api/category/"),
+    ]);
+
+    return {
+        transactions: transactions.data,
+        wallets: wallets.data,
+        categories: categories.data,
+    };
+}
+
+function namesById(items) {
+    return Object.fromEntries(items.map((item) => [item.id, item.name]));
+}
+
 function Transactions() {
 
-    const [transactions, setTransactions] = useState([]);
-    const [wallets, setWallets] = useState([]);
-    const [categories, setCategories] = useState([]);
-    const [walletLookup, setWalletLookup] = useState({});
-    const [categoryLookup, setCategoryLookup] = useState({});
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
+    const { data, error, reload } = useFetch(fetchTransactionData);
     const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
     const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
     const [selectedTransaction, setSelectedTransaction] = useState(null);
 
-    async function fetchTransactions() {
+    async function handleDelete(transaction) {
+
+        const confirmed = window.confirm(
+            transaction.transaction_type === "transfer"
+                ? "Delete this transfer? Both sides will be removed and the money returned to the source wallet."
+                : "Delete this transaction? Its effect on the wallet balance will be reversed."
+        );
+
+        if (!confirmed) return;
+
         try {
-            const [
-                transactionResponse,
-                walletResponse,
-                categoryResponse,
-            ] = await Promise.all([
-                api.get("/api/transaction/"),
-                api.get("/api/wallet/"),
-                api.get("/api/category/"),
-            ]);
-
-            setTransactions(transactionResponse.data);
-            setWallets(walletResponse.data);
-            setCategories(categoryResponse.data);
-
-            const walletMap = {};
-
-            walletResponse.data.forEach((wallet) => {
-                walletMap[wallet.id] = wallet.name;
-            });
-
-            setWalletLookup(walletMap);
-            const categoryMap = {};
-
-            categoryResponse.data.forEach((category) => {
-                categoryMap[category.id] = category.name;
-            });
-
-            setCategoryLookup(categoryMap);
+            await api.delete(`/api/transaction/${transaction.id}`);
+            reload();
         } catch (error) {
             console.error(error);
-            setError("Failed to load transactions.");
-        } finally {
-            setLoading(false);
+            alert(getErrorMessage(error));
         }
     }
-
-    useEffect(() => {
-        fetchTransactions();
-    }, []);
 
     return (
         <div className="transactions-page">
@@ -72,6 +63,7 @@ function Transactions() {
                 <div className="transactions-buttons">
                     <button
                         className="new-transaction-button"
+                        disabled={!data}
                         onClick={() => {
                             setSelectedTransaction(null);
                             setIsTransactionModalOpen(true);
@@ -81,44 +73,43 @@ function Transactions() {
                     </button>
                     <button
                         className="transfer-button"
+                        disabled={!data}
                         onClick={() => setIsTransferModalOpen(true)}
                     >
                         + Transfer
                     </button>
                 </div>
             </div>
-            {loading && <p>Loading...</p>}
-            {error && <p>{error}</p>}
-            {!loading && !error && (
+            {!data || error ? (
+                <PageStatus error={error} onRetry={reload} />
+            ) : (
                 <TransactionTable
-                    transactions={transactions}
-                    walletLookup={walletLookup}
-                    categoryLookup={categoryLookup}
+                    transactions={data.transactions}
+                    walletLookup={namesById(data.wallets)}
+                    categoryLookup={namesById(data.categories)}
                     onEdit={(transaction) => {
                         setSelectedTransaction(transaction);
                         setIsTransactionModalOpen(true);
                     }}
+                    onDelete={handleDelete}
                 />
             )}
-            <TransactionModal
-                isOpen={isTransactionModalOpen}
-                transaction={selectedTransaction}
-                wallets={wallets}
-                categories={categories}
-                onClose={() => {
-                    setIsTransactionModalOpen(false);
-                    setSelectedTransaction(null);
-                }}
-                onSuccess={fetchTransactions}
-            />
-            <TransferModal
-                isOpen={isTransferModalOpen}
-                wallets={wallets}
-                onClose={() => {
-                    setIsTransferModalOpen(false);
-                }}
-                onSuccess={fetchTransactions}
-            />
+            {isTransactionModalOpen && (
+                <TransactionModal
+                    transaction={selectedTransaction}
+                    wallets={data.wallets}
+                    categories={data.categories}
+                    onClose={() => setIsTransactionModalOpen(false)}
+                    onSuccess={reload}
+                />
+            )}
+            {isTransferModalOpen && (
+                <TransferModal
+                    wallets={data.wallets}
+                    onClose={() => setIsTransferModalOpen(false)}
+                    onSuccess={reload}
+                />
+            )}
         </div>
     );
 }

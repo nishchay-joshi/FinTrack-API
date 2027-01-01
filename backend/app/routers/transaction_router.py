@@ -3,8 +3,15 @@ from fastapi import APIRouter, status, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_db
+from app.schemas.common import PathId
 from app.schemas.transaction_schema import TransactionCreate, TransactionUpdate, TransactionResponse, TransferCreate
-from app.services.transaction_service import create_transaction, get_transactions, update_transaction, create_transfer
+from app.services.transaction_service import (
+    create_transaction,
+    create_transfer,
+    delete_transaction,
+    get_transactions,
+    update_transaction,
+)
 from app.core.auth import CurrentUser
 
 router = APIRouter()
@@ -25,7 +32,7 @@ async def get_all_transactions(user: CurrentUser, db: Annotated[AsyncSession, De
 
 
 @router.patch("/{transaction_id}", response_model=TransactionResponse, status_code=status.HTTP_200_OK)
-async def update_transaction_endpoint(transaction_id: int,
+async def update_transaction_endpoint(transaction_id: PathId,
                                       transaction_data: TransactionUpdate,
                                       current_user: CurrentUser,
                                       db: Annotated[AsyncSession, Depends(get_db)]):
@@ -33,7 +40,14 @@ async def update_transaction_endpoint(transaction_id: int,
     return updated_transaction
 
 
-@router.post("/transfer", status_code=status.HTTP_201_CREATED)
+@router.delete("/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_transaction_endpoint(transaction_id: PathId,
+                                      current_user: CurrentUser,
+                                      db: Annotated[AsyncSession, Depends(get_db)]):
+    await delete_transaction(transaction_id, current_user, db)
+
+
+@router.post("/transfer", response_model=list[TransactionResponse], status_code=status.HTTP_201_CREATED)
 async def transfer(
     transfer_data: TransferCreate,
     current_user: CurrentUser,

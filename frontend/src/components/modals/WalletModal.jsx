@@ -1,61 +1,32 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import api from "../../services/api";
+import { useSubmit } from "../../hooks/useSubmit";
 import "../../styles/modal.css";
 
 function WalletModal({
-    isOpen,
     onClose,
     onSuccess,
     wallet = null,
 }) {
-    const [name, setName] = useState("");
-    const [description, setDescription] = useState("");
-    const [loading, setLoading] = useState(false);
+    const [name, setName] = useState(wallet?.name ?? "");
+    const [description, setDescription] = useState(wallet?.description ?? "");
+    const { saving, error, submit } = useSubmit();
 
-    useEffect(() => {
-        if (!isOpen) return;
-
-        if (wallet) {
-            setName(wallet.name);
-            setDescription(wallet.description ?? "");
-        } else {
-            setName("");
-            setDescription("");
-        }
-    }, [wallet, isOpen]);
-
-    async function handleSubmit(event) {
+    function handleSubmit(event) {
         event.preventDefault();
 
-        setLoading(true);
+        const payload = { name, description };
 
-        const payload = {
-            name,
-            description,
-        };
-
-        try {
+        submit(async () => {
             if (wallet) {
-                await api.patch(`/api/wallet/${wallet.id}`,
-                    payload,
-                );
+                await api.patch(`/api/wallet/${wallet.id}`, payload);
             } else {
-                await api.post("/api/wallet",
-                    payload,
-                );
+                await api.post("/api/wallet/", payload);
             }
-
-            await onSuccess();
+            onSuccess();
             onClose();
-
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
+        });
     }
-
-    if (!isOpen) return null;
 
     return (
         <div
@@ -79,6 +50,7 @@ function WalletModal({
                             value={name}
                             onChange={(event) => setName(event.target.value)}
                             placeholder="e.g. HDFC Savings"
+                            maxLength={50}
                             required
                         />
                     </div>
@@ -91,23 +63,25 @@ function WalletModal({
                             value={description}
                             onChange={(event) => setDescription(event.target.value)}
                             placeholder="Optional"
+                            maxLength={100}
                         />
                     </div>
+                    {error && <p className="form-error" role="alert">{error}</p>}
                     <div className="modal-actions">
                         <button
                             type="button"
                             className="secondary-btn"
                             onClick={onClose}
-                            disabled={loading}
+                            disabled={saving}
                         >
                             Cancel
                         </button>
                         <button
                             type="submit"
                             className="primary-btn"
-                            disabled={loading}
+                            disabled={saving}
                         >
-                            {loading
+                            {saving
                                 ? "Saving..."
                                 : wallet
                                     ? "Save Changes"

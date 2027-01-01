@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,6 +53,7 @@ async def get_recent_transactions(
             Transaction.user_id == current_user.id,
         ).order_by(
             Transaction.timestamp.desc(),
+            Transaction.id.desc(),
         ).limit(limit)
     )
 
@@ -200,15 +202,16 @@ async def get_most_active_spending_day(
     end_date: datetime,
     db: AsyncSession,
 ):
+    local_time = func.timezone(str(start_date.tzinfo), Transaction.timestamp)
     result = await db.execute(
         select(
-            func.date(Transaction.timestamp).label("day"),
+            func.date(local_time).label("day"),
             func.count(Transaction.id).label("count"),
         ).where(Transaction.user_id == current_user.id,
             Transaction.transaction_type == TransactionType.EXPENSE,
             Transaction.timestamp >= start_date,
             Transaction.timestamp <= end_date,
-        ).group_by(func.date(Transaction.timestamp)
+        ).group_by("day"
         ).order_by(func.count(Transaction.id).desc()
         ).limit(1)
     )
@@ -228,203 +231,61 @@ async def get_most_active_spending_day(
 
 
 async def get_income_vs_expense(
-        current_user: User,
-        analytics_range: AnalyticsRange,
-        start_date: datetime,
-        end_date: datetime,
-        db: AsyncSession,
+    current_user: User,
+    analytics_range: AnalyticsRange,
+    start_date: datetime,
+    end_date: datetime,
+    db: AsyncSession,
 ):
-    if analytics_range == AnalyticsRange.LAST_7_DAYS:
-        result = await db.execute(
-            select(
-                func.date(Transaction.timestamp).label("day"),
-                Transaction.transaction_type,
-                func.sum(Transaction.amount).label("total"),
-            )
-            .where(
-                Transaction.user_id == current_user.id,
-                Transaction.timestamp >= start_date,
-                Transaction.timestamp <= end_date,
-            )
-            .group_by(
-                func.date(Transaction.timestamp),
-                Transaction.transaction_type,
+    """Income and expense per day for 7 days, otherwise in four equal periods.
+
+    Days follow the timezone carried by start_date and end_date.
+    """
+    result = await db.execute(
+        select(
+            Transaction.timestamp,
+            Transaction.transaction_type,
+            Transaction.amount,
+        ).where(
+            Transaction.user_id == current_user.id,
+            Transaction.transaction_type != TransactionType.TRANSFER,
+            Transaction.timestamp >= start_date,
+            Transaction.timestamp <= end_date,
+        )
+    )
+    transactions = result.all()
+
+    daily = analytics_range == AnalyticsRange.LAST_7_DAYS
+    first_day = start_date.date()
+    total_days = (end_date.date() - first_day).days + 1
+    bucket_count = total_days if daily else 4
+    bucket_size, remainder = divmod(total_days, bucket_count)
+
+    buckets = []
+    bucket_start = first_day
+
+    for index in range(bucket_count):
+        length = bucket_size + (1 if index < remainder else 0)
+        bucket_end = bucket_start + timedelta(days=length - 1)
+        totals = {TransactionType.INCOME: Decimal(0), TransactionType.EXPENSE: Decimal(0)}
+
+        for transaction in transactions:
+            day = transaction.timestamp.astimezone(start_date.tzinfo).date()
+            if bucket_start <= day <= bucket_end:
+                totals[transaction.transaction_type] += transaction.amount
+
+        label = (
+            bucket_start.strftime("%a")
+            if daily
+            else f"{bucket_start.strftime('%d %b')} - {bucket_end.strftime('%d %b')}"
+        )
+        buckets.append(
+            IncomeExpenseBucket(
+                label=label,
+                income=totals[TransactionType.INCOME],
+                expense=totals[TransactionType.EXPENSE],
             )
         )
+        bucket_start = bucket_end + timedelta(days=1)
 
-        rows = result.all()
-
-        lookup = {}
-
-        for row in rows:
-            lookup.setdefault(row.day, {})
-            lookup[row.day][row.transaction_type] = float(row.total)
-
-        bars = []
-
-        current_day = start_date.date()
-
-        while current_day <= end_date.date():
-            values = lookup.get(current_day, {})
-            bars.append(
-                IncomeExpenseBucket(
-                    label=current_day.strftime("%a"),
-                    income=values.get(TransactionType.INCOME, 0),
-                    expense=values.get(TransactionType.EXPENSE, 0)
-                )
-            )
-            current_day += timedelta(days=1)
-
-        return bars
-    elif analytics_range == AnalyticsRange.LAST_30_DAYS:
-        result = await db.execute(
-            select(
-                Transaction.timestamp,
-                Transaction.transaction_type,
-                Transaction.amount,
-            )
-            .where(
-                Transaction.user_id == current_user.id,
-                Transaction.timestamp >= start_date,
-                Transaction.timestamp <= end_date,
-            )
-        )
-
-        transactions = result.all()
-        total_days = (end_date.date() - start_date.date()).days + 1
-        bucket_size = total_days // 4
-        remainder = total_days % 4
-        bucket_lengths = []
-
-        for i in range(4):
-            if i < remainder:
-                bucket_lengths.append(bucket_size + 1)
-            else:
-                bucket_lengths.append(bucket_size)
-
-        buckets = []
-
-        current_start = start_date.date()
-
-        for length in bucket_lengths:
-            current_end = current_start + timedelta(days=length - 1)
-            income = 0
-            expense = 0
-
-            for transaction in transactions:
-                transaction_date = transaction.timestamp.date()
-                if current_start <= transaction_date <= current_end:
-                    if transaction.transaction_type == TransactionType.INCOME:
-                        income += float(transaction.amount)
-                    elif transaction.transaction_type == TransactionType.EXPENSE:
-                        expense += float(transaction.amount)
-
-            buckets.append(
-                IncomeExpenseBucket(
-                    label=f"{current_start.strftime('%d %b')} - {current_end.strftime('%d %b')}",
-                    income=income,
-                    expense=expense,
-                )
-            )
-
-            current_start = current_end + timedelta(days=1)
-
-        return buckets
-    elif analytics_range == AnalyticsRange.LAST_90_DAYS:
-        result = await db.execute(
-            select(
-                Transaction.timestamp,
-                Transaction.transaction_type,
-                Transaction.amount,
-            )
-            .where(
-                Transaction.user_id == current_user.id,
-                Transaction.timestamp >= start_date,
-                Transaction.timestamp <= end_date,
-            )
-        )
-
-        transactions = result.all()
-        total_days = (end_date.date() - start_date.date()).days + 1
-        bucket_size = total_days // 4
-        remainder = total_days % 4
-        bucket_lengths = []
-
-        for i in range(4):
-            if i < remainder:
-                bucket_lengths.append(bucket_size + 1)
-            else:
-                bucket_lengths.append(bucket_size)
-
-        buckets = []
-
-        current_start = start_date.date()
-
-        for length in bucket_lengths:
-            current_end = current_start + timedelta(days=length - 1)
-            income = 0
-            expense = 0
-            for transaction in transactions:
-                transaction_date = transaction.timestamp.date()
-                if current_start <= transaction_date <= current_end:
-                    if transaction.transaction_type == TransactionType.INCOME:
-                        income += float(transaction.amount)
-                    elif transaction.transaction_type == TransactionType.EXPENSE:
-                        expense += float(transaction.amount)
-
-            buckets.append(
-                IncomeExpenseBucket(
-                    label=f"{current_start.strftime('%d %b')} - {current_end.strftime('%d %b')}",
-                    income=income,
-                    expense=expense,
-                )
-            )
-
-            current_start = current_end + timedelta(days=1)
-
-        return buckets
-    elif analytics_range == AnalyticsRange.LAST_YEAR:
-        result = await db.execute(
-            select(
-                Transaction.timestamp,
-                Transaction.transaction_type,
-                Transaction.amount,
-            )
-            .where(
-                Transaction.user_id == current_user.id,
-                Transaction.timestamp >= start_date,
-                Transaction.timestamp <= end_date,
-            )
-        )
-
-        transactions = result.all()
-        quarters = [
-            ("Q1", 1, 3),
-            ("Q2", 4, 6),
-            ("Q3", 7, 9),
-            ("Q4", 10, 12),
-        ]
-
-        buckets = []
-
-        for label, start_month, end_month in quarters:
-            income = 0
-            expense = 0
-            for transaction in transactions:
-                month = transaction.timestamp.month
-                if start_month <= month <= end_month:
-                    if transaction.transaction_type == TransactionType.INCOME:
-                        income += float(transaction.amount)
-                    elif transaction.transaction_type == TransactionType.EXPENSE:
-                        expense += float(transaction.amount)
-            buckets.append(
-                IncomeExpenseBucket(
-                    label=label,
-                    income=income,
-                    expense=expense,
-                )
-            )
-
-        return buckets
-
-    return []
+    return buckets

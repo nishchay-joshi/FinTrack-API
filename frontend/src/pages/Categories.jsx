@@ -1,32 +1,21 @@
-import { useEffect, useState } from "react";
-import api from "../services/api";
+import { useState } from "react";
+import api, { getErrorMessage } from "../services/api";
+import { useFetch } from "../hooks/useFetch";
+import PageStatus from "../components/common/PageStatus";
 import CategoryGrid from "../components/categories/CategoryGrid.jsx";
 import CategoryModal from "../components/modals/CategoryModal";
 import "../styles/categories.css";
 
+async function fetchCategories() {
+    const response = await api.get("/api/category/");
+    return response.data;
+}
+
 function Categories() {
 
-    const [categories, setCategories] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
+    const { data: categories, error, reload } = useFetch(fetchCategories);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [selectedCategory, setSelectedCategory] = useState(null);
-
-    async function fetchCategories() {
-        try {
-            const response = await api.get("/api/category/");
-            setCategories(response.data);
-        } catch (error) {
-            console.error(error);
-            setError("Failed to load categories.");
-        } finally {
-            setLoading(false);
-        }
-    }
-
-    useEffect(() => {
-        fetchCategories();
-    }, []);
 
     async function handleDelete(categoryId) {
 
@@ -36,9 +25,10 @@ function Categories() {
 
         try {
             await api.delete(`/api/category/${categoryId}`);
-            await fetchCategories();
+            reload();
         } catch (error) {
             console.error(error);
+            alert(getErrorMessage(error));
         }
     }
 
@@ -61,9 +51,9 @@ function Categories() {
                     + Add Category
                 </button>
             </div>
-            {loading && <p>Loading...</p>}
-            {error && <p>{error}</p>}
-            {!loading && !error && (
+            {!categories || error ? (
+                <PageStatus error={error} onRetry={reload} />
+            ) : (
                 <CategoryGrid
                     categories={categories}
                     onEdit={(category) => {
@@ -73,15 +63,13 @@ function Categories() {
                     onDelete={handleDelete}
                 />
             )}
-            <CategoryModal
-                isOpen={isModalOpen}
-                category={selectedCategory}
-                onClose={() => {
-                    setSelectedCategory(null);
-                    setIsModalOpen(false);
-                }}
-                onSuccess={fetchCategories}
-            />
+            {isModalOpen && (
+                <CategoryModal
+                    category={selectedCategory}
+                    onClose={() => setIsModalOpen(false)}
+                    onSuccess={reload}
+                />
+            )}
         </div>
     );
 }

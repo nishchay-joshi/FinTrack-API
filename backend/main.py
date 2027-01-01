@@ -3,15 +3,14 @@ from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database.database import engine
-from app.database.base import Base
+from app.database.migrations import run_migrations
 from app.routers import auth_router, category_router, analytics_router, dashboard_router, transaction_router, \
     wallet_router, profile_router
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    await run_migrations()
     yield
     await engine.dispose()
 

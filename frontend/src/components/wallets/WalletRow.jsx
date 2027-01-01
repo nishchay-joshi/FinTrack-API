@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { getWalletIcon, getWalletColor } from "../../utils/walletIcons";
 
@@ -8,17 +9,16 @@ function WalletRow({
     onDelete,
 }) {
 
-    const Icon = getWalletIcon(index);
     const color = getWalletColor(index);
 
     return (
         <div className="wallet-row">
             <div className="wallet-left">
                 <div className={`wallet-icon ${color}`}>
-                    <Icon
-                        size={18}
-                        color="white"
-                    />
+                    {createElement(getWalletIcon(index), {
+                        size: 18,
+                        color: "white",
+                    })}
                 </div>
                 <div>
                     <h3>{wallet.name}</h3>

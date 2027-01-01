@@ -1,7 +1,8 @@
 from __future__ import annotations
 from datetime import UTC, datetime
+from decimal import Decimal
 
-from sqlalchemy import DateTime, Integer, String, ForeignKey, Float
+from sqlalchemy import DateTime, Integer, String, ForeignKey, Numeric
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -16,8 +17,8 @@ class Wallet(Base):
         index=True,
     )
     name: Mapped[str] = mapped_column(String(50), nullable=False)
-    balance: Mapped[float] = mapped_column(Float, nullable=False, default=0)
-    description: Mapped[str] = mapped_column(String(100), nullable=True)
+    balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=0)
+    description: Mapped[str | None] = mapped_column(String(100), nullable=True)
     user: Mapped["User"] = relationship(back_populates="wallets")
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="wallet")
 

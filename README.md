@@ -144,6 +144,7 @@ Features include:
 
 - Create transactions
 - Edit transactions
+- Delete transactions
 - Automatic wallet balance updates
 - Complete transaction history
 - Linked transfer records between wallets
@@ -352,7 +353,7 @@ Examples:
 Primary fields:
 
 - Name
-- Wallet Type
+- Description
 - Current Balance
 
 Each wallet maintains its own running balance.
@@ -497,8 +498,29 @@ The backend exposes a RESTful API built with FastAPI. All protected endpoints re
 | GET | `/api/analytics` | Retrieve analytics data |
 | GET / POST / PATCH / DELETE | `/api/wallet` | Wallet management |
 | GET / POST / PATCH / DELETE | `/api/category` | Category management |
-| GET / POST / PATCH | `/api/transaction` | Transaction management |
+| GET / POST / PATCH / DELETE | `/api/transaction` | Transaction management |
 | POST | `/api/transaction/transfer` | Transfer funds between wallets |
+
+---
+
+# Database Migrations and Tests
+
+The backend applies pending Alembic migrations when it starts, so a deployment updates the database automatically. Run Alembic commands from `backend/`:
+
+```bash
+# After changing a model
+alembic revision --autogenerate -m "describe the change"
+```
+
+The tests need a separate PostgreSQL database with `test` in its name. **Its contents are erased on every run.**
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+# PowerShell: $env:TEST_DATABASE_URL = "postgresql+asyncpg://postgres:password@localhost:5432/fintrack_test"
+export TEST_DATABASE_URL=postgresql+asyncpg://postgres:password@localhost:5432/fintrack_test
+pytest
+```
 
 ---
 

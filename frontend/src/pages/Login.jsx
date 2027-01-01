@@ -1,15 +1,21 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {Mail, Lock, Eye, EyeOff, TrendingUp} from "lucide-react";
-import api from "../services/api";
+import SlowServerNotice from "../components/common/SlowServerNotice";
+import api, { getErrorMessage } from "../services/api";
 import "../styles/Auth.css";
 
-function Login({ setToken }) {
+function Login({ onLogin }) {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+
+    useEffect(() => {
+        // Start waking the server while the user types.
+        api.get("/").catch(() => {});
+    }, []);
 
     async function handleLogin(e) {
         e.preventDefault();
@@ -24,25 +30,14 @@ function Login({ setToken }) {
                 password: password,
             }
         );
-            localStorage.setItem(
-                "access_token",
-                response.data.access_token
-            );
-
-            setToken(
-                response.data.access_token
-            );
+            onLogin(response.data.access_token);
         }
         catch(error){
-            if(error.response){
-                setError(
-                    "Invalid email or password."
-                );
-            } else{
-                setError(
-                    "Unable to connect to server."
-                );
-            }
+            setError(
+                error.response?.status === 401
+                    ? "Invalid email or password."
+                    : getErrorMessage(error)
+            );
         }
         finally{
             setLoading(false);
@@ -185,6 +180,7 @@ function Login({ setToken }) {
                             : "Sign In"
                         }
                     </button>
+                    {loading && <SlowServerNotice />}
                     <div className="auth-footer">
                         Don't have an account?
                         <Link to="/register">

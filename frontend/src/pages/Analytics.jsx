@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import api from "../services/api";
+import { useFetch } from "../hooks/useFetch";
+import PageStatus from "../components/common/PageStatus";
 import "../styles/analytics.css";
 import AnalyticsCards from "../components/analytics/AnalyticsCards";
 import IncomeExpenseChart from "../components/analytics/IncomeExpenseChart";
@@ -8,37 +10,24 @@ import InsightsModal from "../components/modals/InsightsModal";
 
 function Analytics() {
 
-    const [analytics, setAnalytics] = useState(null);
     const [selectedRange, setSelectedRange] = useState("30d");
-    const [loading, setLoading] = useState(true);
     const [isInsightsOpen, setIsInsightsOpen] = useState(false);
 
-    useEffect(() => {
-        async function fetchAnalytics() {
-            setLoading(true);
-
-            try {
-                const response = await api.get("/api/analytics",
-                    {
-                        params: {analytics_range: selectedRange},
-                    }
-                );
-                setAnalytics(response.data);
-            } catch (error) {
-                console.error(error);
-            } finally {
-                setLoading(false);
-            }
-        }
-        fetchAnalytics();
+    const fetchAnalytics = useCallback(async () => {
+        const response = await api.get("/api/analytics/", {
+            params: {
+                analytics_range: selectedRange,
+                // Lets the API split days at the user's midnight.
+                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            },
+        });
+        return response.data;
     }, [selectedRange]);
 
-    if (loading) {
-        return (
-            <div className="analytics-loading">
-                Loading...
-            </div>
-        );
+    const { data: analytics, error, reload } = useFetch(fetchAnalytics);
+
+    if (!analytics) {
+        return <PageStatus error={error} onRetry={reload} />;
     }
 
     return (
@@ -65,6 +54,7 @@ function Analytics() {
                     >View Insights</button>
                 </div>
             </div>
+            {error && <p className="page-error" role="alert">{error}</p>}
             <section className="analytics-summary">
                 <AnalyticsCards summary={analytics.summary}/>
             </section>

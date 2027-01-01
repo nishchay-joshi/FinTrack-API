@@ -1,4 +1,4 @@
-import {NavLink, useNavigate} from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import {
     LayoutDashboard,
     Wallet,
@@ -12,15 +12,7 @@ import "../../styles/sidebar.css";
 import curve from "../../assets/doodles/curve.svg";
 import stars from "../../assets/doodles/stars.svg";
 
-function Sidebar() {
-
-    const navigate = useNavigate();
-
-    function handleLogout(){
-        localStorage.removeItem("access_token");
-        navigate("/login");
-
-    }
+function Sidebar({ onLogout }) {
 
     const navigation = [
         {
@@ -112,7 +104,7 @@ function Sidebar() {
                 </div>
                 <button
                     className="logout-button"
-                    onClick={handleLogout}
+                    onClick={onLogout}
                 >
                     <LogOut size={22} />
                     <span>

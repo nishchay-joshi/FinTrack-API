@@ -1,31 +1,21 @@
-import { useEffect,useState } from "react";
-import axios from "../services/api";
+import { useState } from "react";
+import api, { getErrorMessage } from "../services/api";
+import { useFetch } from "../hooks/useFetch";
+import PageStatus from "../components/common/PageStatus";
 import WalletList from "../components/wallets/WalletList";
 import WalletModal from "../components/modals/WalletModal";
 import "../styles/wallets.css";
 
+async function fetchWallets() {
+    const response = await api.get("/api/wallet/");
+    return response.data;
+}
+
 function Wallets(){
 
-    const [wallets,setWallets]=useState([]);
-    const [loading,setLoading]=useState(true);
-    const [error,setError]=useState("");
+    const { data: wallets, error, reload } = useFetch(fetchWallets);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [selectedWallet, setSelectedWallet] = useState(null);
-
-    async function fetchWallets(){
-        try{
-            const response=await axios.get("/api/wallet/");
-            setWallets(response.data);
-        }catch{
-            setError("Failed to load wallets.");
-        }finally{
-            setLoading(false);
-        }
-    }
-
-    useEffect(()=>{
-        fetchWallets();
-    },[]);
 
     async function handleDelete(wallet) {
 
@@ -38,14 +28,11 @@ function Wallets(){
         }
 
         try {
-            await axios.delete(`/api/wallet/${wallet.id}`);
-            await fetchWallets();
+            await api.delete(`/api/wallet/${wallet.id}`);
+            reload();
         } catch (error) {
             console.error(error);
-            alert(
-                error.response?.data?.detail ??
-                "Failed to delete wallet."
-            );
+            alert(getErrorMessage(error));
         }
     }
 
@@ -65,9 +52,9 @@ function Wallets(){
                     + Add Wallet
                 </button>
             </div>
-            {loading && <p>Loading...</p>}
-            {error && <p>{error}</p>}
-            {!loading && !error && (
+            {!wallets || error ? (
+                <PageStatus error={error} onRetry={reload} />
+            ) : (
                 <WalletList
                     wallets={wallets}
                     onEdit={(wallet) => {
@@ -77,15 +64,13 @@ function Wallets(){
                     onDelete={handleDelete}
                 />
             )}
-            <WalletModal
-                isOpen={isModalOpen}
-                wallet={selectedWallet}
-                onClose={() => {
-                    setIsModalOpen(false);
-                    setSelectedWallet(null);
-                }}
-                onSuccess={fetchWallets}
-            />
+            {isModalOpen && (
+                <WalletModal
+                    wallet={selectedWallet}
+                    onClose={() => setIsModalOpen(false)}
+                    onSuccess={reload}
+                />
+            )}
         </div>
     );
 }

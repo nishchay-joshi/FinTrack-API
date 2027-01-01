@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { User, Mail, Lock, Eye, EyeOff, TrendingUp } from "lucide-react";
-import api from "../services/api";
+import SlowServerNotice from "../components/common/SlowServerNotice";
+import api, { getErrorMessage } from "../services/api";
 import "../styles/Auth.css";
 
 function Register() {
@@ -28,16 +29,7 @@ function Register() {
         }
 
         catch (error) {
-            if (error.response) {
-                const detail = error.response.data.detail;
-                if (Array.isArray(detail)) {
-                    setError(detail[0].msg);
-                } else {
-                    setError(detail);
-                }
-            } else {
-                setError("Unable to connect to server.");
-            }
+            setError(getErrorMessage(error));
         } finally{
             setLoading(false);
         }
@@ -193,6 +185,7 @@ function Register() {
                             : "Create Account"
                         }
                     </button>
+                    {loading && <SlowServerNotice />}
                     <div className="auth-footer">
                         Already have an account?
                         <Link to="/login">

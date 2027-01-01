@@ -191,14 +191,6 @@
     border: none !important;
 }
 
-.analytics-loading {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    height: 100%;
-    color: #6b7280;
-}
-
 .placeholder-modal {
     position: fixed;
     inset: 0;

@@ -1,31 +1,94 @@
-from fastapi import HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 import uuid
+from collections import defaultdict
+from decimal import Decimal
 
-from app.models.transaction_model import Transaction
-from app.models.wallet_model import Wallet
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.models.category_model import Category
+from app.models.enums import TransactionType, TransferDirection
+from app.models.transaction_model import Transaction
 from app.models.user_model import User
+from app.models.wallet_model import Wallet
 from app.schemas.transaction_schema import TransactionCreate, TransactionUpdate, TransferCreate
-from app.models.enums import TransactionType
 
 
-async def _get_wallet(wallet_id: int, current_user: User, db: AsyncSession):
+def _balance_effect(
+    transaction_type: TransactionType,
+    amount: Decimal,
+    transfer_direction: str | None = None,
+) -> Decimal:
+    """How much a transaction adds to (or takes from) its wallet's balance."""
+    if transaction_type == TransactionType.INCOME:
+        return amount
+    if transaction_type == TransactionType.EXPENSE:
+        return -amount
+    return amount if transfer_direction == TransferDirection.IN else -amount
+
+
+async def _apply_balance_changes(
+    changes: dict[int, Decimal],
+    current_user: User,
+    db: AsyncSession,
+):
+    """Add each change to its wallet, refusing to push a balance below zero.
+
+    Wallet rows are locked until the transaction ends so that simultaneous
+    requests cannot overwrite each other. They are locked in id order so that
+    two requests touching the same wallets cannot deadlock.
+    """
     result = await db.execute(
-        select(Wallet).where(Wallet.id == wallet_id,
-            Wallet.user_id == current_user.id)
+        select(Wallet)
+        .where(Wallet.id.in_(changes), Wallet.user_id == current_user.id)
+        .order_by(Wallet.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
+    wallets = result.scalars().all()
 
-    wallet = result.scalars().first()
-
-    if not wallet:
+    if len(wallets) != len(changes):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Wallet not found",
         )
 
-    return wallet
+    for wallet in wallets:
+        change = changes[wallet.id]
+        new_balance = wallet.balance + change
+
+        if change < 0 and new_balance < 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f'Insufficient balance in "{wallet.name}".',
+            )
+
+        wallet.balance = new_balance
+
+
+async def _require_category(
+    category_id: int | None,
+    current_user: User,
+    db: AsyncSession,
+):
+    if category_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Expense transactions require a category.",
+        )
+
+    # The shared lock stops the category being deleted before we commit.
+    result = await db.execute(
+        select(Category.id)
+        .where(Category.id == category_id, Category.user_id == current_user.id)
+        .with_for_update(read=True, key_share=True)
+    )
+
+    if not result.first():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Category not found.",
+        )
 
 
 async def create_transaction(
@@ -33,55 +96,25 @@ async def create_transaction(
     current_user: User,
     db: AsyncSession,
 ):
+    category_id = None
 
-    wallet = await _get_wallet(
-        transaction_data.wallet_id,
-        current_user,
-        db,
-    )
-
-    if transaction_data.transaction_type == TransactionType.EXPENSE:
-        if transaction_data.category_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Expense transactions require a category.",
-            )
-
-        result = await db.execute(
-            select(Category).where(
-                Category.id == transaction_data.category_id,
-                Category.user_id == current_user.id,
-            )
-        )
-
-        category = result.scalars().first()
-
-        if not category:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Category not found.",
-            )
-
-        if wallet.balance < transaction_data.amount:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Insufficient wallet balance.",
-            )
-
-        wallet.balance -= transaction_data.amount
-    elif transaction_data.transaction_type == TransactionType.INCOME:
-        transaction_data.category_id = None
-        wallet.balance += transaction_data.amount
-    else:
+    if transaction_data.transaction_type == TransactionType.TRANSFER:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Transfers must be created using the transfer endpoint.",
         )
 
+    if transaction_data.transaction_type == TransactionType.EXPENSE:
+        category_id = transaction_data.category_id
+        await _require_category(category_id, current_user, db)
+
+    effect = _balance_effect(transaction_data.transaction_type, transaction_data.amount)
+    await _apply_balance_changes({transaction_data.wallet_id: effect}, current_user, db)
+
     new_transaction = Transaction(
         user_id=current_user.id,
         wallet_id=transaction_data.wallet_id,
-        category_id=transaction_data.category_id,
+        category_id=category_id,
         amount=transaction_data.amount,
         transaction_type=transaction_data.transaction_type,
         note=transaction_data.note,
@@ -97,12 +130,12 @@ async def create_transaction(
 
 async def get_transactions(current_user: User, db: AsyncSession):
     result = await db.execute(
-        select(Transaction).where(Transaction.user_id == current_user.id)
+        select(Transaction)
+        .where(Transaction.user_id == current_user.id)
+        .order_by(Transaction.timestamp.desc(), Transaction.id.desc())
     )
 
-    transactions = result.scalars().all()
-
-    return transactions
+    return result.scalars().all()
 
 
 async def update_transaction(
@@ -115,7 +148,7 @@ async def update_transaction(
         select(Transaction).where(
             Transaction.id == transaction_id,
             Transaction.user_id == current_user.id,
-        )
+        ).with_for_update()
     )
 
     transaction = result.scalars().first()
@@ -134,85 +167,39 @@ async def update_transaction(
             detail="No data sent",
         )
 
-    final_wallet_id = updated_fields.get(
-        "wallet_id",
-        transaction.wallet_id,
-    )
-    final_amount = updated_fields.get(
-        "amount",
-        transaction.amount,
-    )
-
-    final_transaction_type = updated_fields.get(
-        "transaction_type",
-        transaction.transaction_type,
-    )
-
-    final_category_id = updated_fields.get(
-        "category_id",
-        transaction.category_id,
-    )
-
-    final_wallet = await _get_wallet(
-        final_wallet_id,
-        current_user,
-        db,
-    )
-
-    if final_transaction_type == TransactionType.EXPENSE:
-        if final_category_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Expense transactions require a category.",
-            )
-        result = await db.execute(
-            select(Category).where(
-                Category.id == final_category_id,
-                Category.user_id == current_user.id,
-            )
+    if transaction.transaction_type == TransactionType.TRANSFER:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Transfers cannot be edited. Delete the transfer and create a new one.",
         )
 
-        final_category = result.scalars().first()
+    final_wallet_id = updated_fields.get("wallet_id", transaction.wallet_id)
+    final_amount = updated_fields.get("amount", transaction.amount)
+    final_type = updated_fields.get("transaction_type", transaction.transaction_type)
 
-        if not final_category:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Category not found.",
-            )
+    if final_type == TransactionType.TRANSFER:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Transfers must be created using the transfer endpoint.",
+        )
+
+    if final_type == TransactionType.EXPENSE:
+        await _require_category(
+            updated_fields.get("category_id", transaction.category_id),
+            current_user,
+            db,
+        )
     else:
-        final_category_id = None
         updated_fields["category_id"] = None
 
-    old_wallet = await _get_wallet(
-        transaction.wallet_id,
-        current_user,
-        db,
+    # Undo the old effect and apply the new one as a single net change.
+    changes = defaultdict(Decimal)
+    changes[transaction.wallet_id] -= _balance_effect(
+        transaction.transaction_type,
+        transaction.amount,
     )
-
-    if transaction.transaction_type == TransactionType.INCOME:
-        old_wallet.balance -= transaction.amount
-    elif transaction.transaction_type == TransactionType.EXPENSE:
-        old_wallet.balance += transaction.amount
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Transfer transactions cannot be edited using this endpoint.",
-        )
-    if final_transaction_type == TransactionType.EXPENSE and final_wallet.balance < final_amount:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Insufficient wallet balance.",
-        )
-
-    if final_transaction_type == TransactionType.INCOME:
-        final_wallet.balance += final_amount
-    elif final_transaction_type == TransactionType.EXPENSE:
-        final_wallet.balance -= final_amount
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Transfers must be updated using the transfer endpoint.",
-        )
+    changes[final_wallet_id] += _balance_effect(final_type, final_amount)
+    await _apply_balance_changes(changes, current_user, db)
 
     for field, value in updated_fields.items():
         setattr(transaction, field, value)
@@ -223,64 +210,99 @@ async def update_transaction(
     return transaction
 
 
+async def delete_transaction(
+    transaction_id: int,
+    current_user: User,
+    db: AsyncSession,
+):
+    """Delete a transaction and reverse its effect. Transfers go as a pair."""
+    result = await db.execute(
+        select(Transaction.transfer_group_id).where(
+            Transaction.id == transaction_id,
+            Transaction.user_id == current_user.id,
+        )
+    )
+    row = result.first()
+    transactions = []
+
+    if row:
+        same_entry = (
+            Transaction.transfer_group_id == row.transfer_group_id
+            if row.transfer_group_id
+            else Transaction.id == transaction_id
+        )
+        result = await db.execute(
+            select(Transaction)
+            .where(same_entry, Transaction.user_id == current_user.id)
+            .order_by(Transaction.id)
+            .with_for_update()
+        )
+        transactions = result.scalars().all()
+
+    if not transactions:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Transaction not found",
+        )
+
+    changes = defaultdict(Decimal)
+    for transaction in transactions:
+        changes[transaction.wallet_id] -= _balance_effect(
+            transaction.transaction_type,
+            transaction.amount,
+            transaction.transfer_direction,
+        )
+    await _apply_balance_changes(changes, current_user, db)
+
+    for transaction in transactions:
+        await db.delete(transaction)
+
+    await db.commit()
+
+
 async def create_transfer(
     transfer_data: TransferCreate,
     current_user: User,
     db: AsyncSession,
 ):
-    source_wallet = await _get_wallet(
-        transfer_data.source_wallet_id,
-        current_user,
-        db,
-    )
-
-    destination_wallet = await _get_wallet(
-        transfer_data.destination_wallet_id,
-        current_user,
-        db,
-    )
-
-    if source_wallet.id == destination_wallet.id:
+    if transfer_data.source_wallet_id == transfer_data.destination_wallet_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Source and destination wallets must be different.",
         )
 
-    if source_wallet.balance < transfer_data.amount:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Insufficient wallet balance.",
-        )
+    await _apply_balance_changes(
+        {
+            transfer_data.source_wallet_id: -transfer_data.amount,
+            transfer_data.destination_wallet_id: transfer_data.amount,
+        },
+        current_user,
+        db,
+    )
 
     transfer_group_id = str(uuid.uuid4())
 
-    source_wallet.balance -= transfer_data.amount
-    destination_wallet.balance += transfer_data.amount
+    transactions = [
+        Transaction(
+            user_id=current_user.id,
+            wallet_id=wallet_id,
+            category_id=None,
+            amount=transfer_data.amount,
+            transaction_type=TransactionType.TRANSFER,
+            transfer_group_id=transfer_group_id,
+            transfer_direction=direction.value,
+            note=transfer_data.note,
+        )
+        for wallet_id, direction in (
+            (transfer_data.source_wallet_id, TransferDirection.OUT),
+            (transfer_data.destination_wallet_id, TransferDirection.IN),
+        )
+    ]
 
-    source_transaction = Transaction(
-        user_id=current_user.id,
-        wallet_id=source_wallet.id,
-        category_id=None,
-        amount=transfer_data.amount,
-        transaction_type=TransactionType.TRANSFER,
-        transfer_group_id=transfer_group_id,
-        note=transfer_data.note,
-    )
-
-    destination_transaction = Transaction(
-        user_id=current_user.id,
-        wallet_id=destination_wallet.id,
-        category_id=None,
-        amount=transfer_data.amount,
-        transaction_type=TransactionType.TRANSFER,
-        transfer_group_id=transfer_group_id,
-        note=transfer_data.note,
-    )
-
-    db.add(source_transaction)
-    db.add(destination_transaction)
+    db.add_all(transactions)
     await db.commit()
-    await db.refresh(source_transaction)
-    await db.refresh(destination_transaction)
 
-    return source_transaction, destination_transaction
+    for transaction in transactions:
+        await db.refresh(transaction)
+
+    return transactions

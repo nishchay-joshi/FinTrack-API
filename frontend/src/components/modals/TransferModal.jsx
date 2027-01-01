@@ -1,47 +1,35 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import api from "../../services/api";
+import { useSubmit } from "../../hooks/useSubmit";
 import "../../styles/modal.css";
 
 function TransferModal({
-    isOpen,
     wallets,
     onClose,
     onSuccess,
 }) {
 
-    const [sourceWalletId, setSourceWalletId] = useState("");
-    const [destinationWalletId, setDestinationWalletId] = useState("");
+    const [sourceWalletId, setSourceWalletId] = useState(wallets[0]?.id ?? "");
+    const [destinationWalletId, setDestinationWalletId] = useState(
+        wallets[1]?.id ?? ""
+    );
     const [amount, setAmount] = useState("");
     const [note, setNote] = useState("");
-    const [loading, setLoading] = useState(false);
+    const { saving, error, setError, submit } = useSubmit();
 
-    useEffect(() => {
-
-        if (!isOpen) return;
-
-        if (wallets.length >= 2) {
-            setSourceWalletId(wallets[0].id);
-            setDestinationWalletId(wallets[1].id);
-        } else if (wallets.length === 1) {
-            setSourceWalletId(wallets[0].id);
-            setDestinationWalletId("");
-        } else {
-            setSourceWalletId("");
-            setDestinationWalletId("");
-        }
-        setAmount("");
-        setNote("");
-    }, [isOpen, wallets]);
-
-    async function handleSubmit(event) {
+    function handleSubmit(event) {
         event.preventDefault();
 
-        if (sourceWalletId === destinationWalletId) {
-            alert("Source and destination wallets must be different.");
+        if (wallets.length < 2) {
+            setError("You need at least two wallets to make a transfer.");
             return;
         }
 
-        setLoading(true);
+        // Select elements return strings, so compare as numbers.
+        if (Number(sourceWalletId) === Number(destinationWalletId)) {
+            setError("Source and destination wallets must be different.");
+            return;
+        }
 
         const payload = {
             source_wallet_id: Number(sourceWalletId),
@@ -50,21 +38,12 @@ function TransferModal({
             note,
         };
 
-        try {
-            await api.post("/api/transaction/transfer",
-                payload,
-            );
-
-            await onSuccess();
+        submit(async () => {
+            await api.post("/api/transaction/transfer", payload);
+            onSuccess();
             onClose();
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
+        });
     }
-
-    if (!isOpen) return null;
 
     return (
         <div
@@ -124,7 +103,8 @@ function TransferModal({
                             </label>
                             <input
                                 type="number"
-                                min="0"
+                                min="0.01"
+                                max="9999999999.99"
                                 step="0.01"
                                 value={amount}
                                 onChange={(event) =>
@@ -145,8 +125,10 @@ function TransferModal({
                                 setNote(event.target.value)
                             }
                             placeholder="Optional"
+                            maxLength={50}
                         />
                     </div>
+                    {error && <p className="form-error" role="alert">{error}</p>}
                     <div className="modal-actions">
                         <button
                             type="button"
@@ -158,9 +140,9 @@ function TransferModal({
                         <button
                             type="submit"
                             className="primary-btn"
-                            disabled={loading}
+                            disabled={saving}
                         >
-                            {loading
+                            {saving
                                 ? "Transferring..."
                                 : "Transfer"}
                         </button>

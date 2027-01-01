@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import api from "../../services/api";
+import { useSubmit } from "../../hooks/useSubmit";
 import {
     CATEGORY_ICONS,
     CATEGORY_ICON_OPTIONS,
@@ -8,54 +9,31 @@ import {
 import "../../styles/modal.css";
 
 function CategoryModal({
-    isOpen,
     onClose,
     onSuccess,
     category = null,
 }) {
 
-    const [name, setName] = useState("");
-    const [icon, setIcon] = useState("Tag");
-    const [color, setColor] = useState("gray");
-    const [loading, setLoading] = useState(false);
+    const [name, setName] = useState(category?.name ?? "");
+    const [icon, setIcon] = useState(category?.icon ?? "Tag");
+    const [color, setColor] = useState(category?.color ?? "gray");
+    const { saving, error, submit } = useSubmit();
 
-    useEffect(() => {
-        if (!isOpen) return;
-
-        if (category) {
-            setName(category.name);
-            setIcon(category.icon);
-            setColor(category.color);
-        } else {
-            setName("");
-            setIcon("Tag");
-            setColor("gray");
-        }
-    }, [category, isOpen]);
-
-    async function handleSubmit(event) {
+    function handleSubmit(event) {
         event.preventDefault();
 
-        setLoading(true);
+        const payload = { name, icon, color };
 
-        const payload = {name, icon, color};
-
-        try {
+        submit(async () => {
             if (category) {
                 await api.patch(`/api/category/${category.id}`, payload);
             } else {
                 await api.post("/api/category/", payload);
             }
-            await onSuccess();
+            onSuccess();
             onClose();
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
+        });
     }
-
-    if (!isOpen) return null;
 
     return (
         <div
@@ -83,6 +61,7 @@ function CategoryModal({
                             onChange={(event) =>
                                 setName(event.target.value)
                             }
+                            maxLength={50}
                             required
                         />
                     </div>
@@ -130,6 +109,7 @@ function CategoryModal({
                             ))}
                         </div>
                     </div>
+                    {error && <p className="form-error" role="alert">{error}</p>}
                     <div className="modal-actions">
                         <button
                             type="button"
@@ -141,9 +121,9 @@ function CategoryModal({
                         <button
                             type="submit"
                             className="primary-btn"
-                            disabled={loading}
+                            disabled={saving}
                         >
-                            {loading
+                            {saving
                                 ? "Saving..."
                                 : category
                                     ? "Save Changes"

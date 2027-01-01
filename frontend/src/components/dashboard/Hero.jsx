@@ -9,24 +9,24 @@ function Hero() {
     const [username, setUsername] = useState("");
 
     useEffect(() => {
+        async function getCurrentUser() {
+            try {
+                const response = await api.get("/api/auth/me");
+                setUsername(response.data.username);
+            } catch (error) {
+                console.error(error);
+            }
+        }
+
         getCurrentUser();
     }, []);
-
-    async function getCurrentUser() {
-        try {
-            const response = await api.get("/api/auth/me");
-            setUsername(response.data.username);
-        } catch (error) {
-            console.error(error);
-        }
-    }
 
     function getGreeting() {
         const hour = new Date().getHours();
 
-        if (5 <= hour <= 12) return "Good Morning";
-        if (hour < 17) return "Good Afternoon";
-        else return "Good Evening";
+        if (hour >= 5 && hour < 12) return "Good Morning";
+        if (hour >= 12 && hour < 17) return "Good Afternoon";
+        return "Good Evening";
     }
 
     return (

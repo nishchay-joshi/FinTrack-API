@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { getCategoryIcon } from "../../utils/categoryOptions.js";
 
@@ -7,8 +8,6 @@ function CategoryCard({
     onDelete,
 }) {
 
-    const Icon = getCategoryIcon(category.icon);
-
     return (
         <div className="category-card">
             <div className="category-card-top">
@@ -16,11 +15,11 @@ function CategoryCard({
                     className="category-icon"
                     style={{backgroundColor: category.color}}
                 >
-                    <Icon
-                        size={24}
-                        color="white"
-                        strokeWidth={2.2}
-                    />
+                    {createElement(getCategoryIcon(category.icon), {
+                        size: 24,
+                        color: "white",
+                        strokeWidth: 2.2,
+                    })}
                 </div>
                 <div className="category-actions">
                     <button

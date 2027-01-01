@@ -1,38 +1,23 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import api from "../services/api";
+import { useFetch } from "../hooks/useFetch";
+import PageStatus from "../components/common/PageStatus";
 import Hero from "../components/dashboard/Hero";
 import SummaryCards from "../components/dashboard/SummaryCards";
 import WalletPreview from "../components/dashboard/WalletPreview";
 import RecentTransactions from "../components/dashboard/RecentTransactions";
 import "../styles/dashboard.css";
 
+async function fetchDashboard() {
+    const response = await api.get("/api/dashboard/");
+    return response.data;
+}
+
 function Dashboard() {
 
-    const [dashboard, setDashboard] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const { data: dashboard, error, reload } = useFetch(fetchDashboard);
 
-    useEffect(() => {
-        async function fetchDashboard() {
-            try {
-                const response = await api.get("/api/dashboard/");
-                setDashboard(response.data);
-            } catch (error) {
-                console.error(error);
-            } finally {
-                setLoading(false);
-            }
-        }
-
-        fetchDashboard();
-    }, []);
-
-    if (loading) {
-        return (
-            <div className="dashboard-loading">
-                Loading...
-            </div>
-        );
+    if (!dashboard) {
+        return <PageStatus error={error} onRetry={reload} />;
     }
 
     return (

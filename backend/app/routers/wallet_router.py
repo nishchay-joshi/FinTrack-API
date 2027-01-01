@@ -3,6 +3,7 @@ from fastapi import APIRouter, status, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_db
+from app.schemas.common import PathId
 from app.schemas.wallet_schema import WalletCreate, WalletResponse, WalletUpdate
 from app.services.wallet_service import create_wallet, get_all_wallets, get_wallet, delete_wallet, update_wallet
 from app.core.auth import CurrentUser
@@ -29,14 +30,14 @@ async def get_wallets(user: CurrentUser, db: Annotated[AsyncSession, Depends(get
 @router.get("/{wallet_id}",
             response_model=WalletResponse,
             status_code=status.HTTP_200_OK)
-async def get_specific_wallet(wallet_id: int, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+async def get_specific_wallet(wallet_id: PathId, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     specific_wallet = await get_wallet(wallet_id, user, db)
     return specific_wallet
 
 
 @router.delete("/{wallet_id}",
                status_code=status.HTTP_204_NO_CONTENT)
-async def delete_wallet_endpoint(wallet_id: int, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+async def delete_wallet_endpoint(wallet_id: PathId, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     await delete_wallet(wallet_id, user, db)
 
 
@@ -46,7 +47,7 @@ async def delete_wallet_endpoint(wallet_id: int, user: CurrentUser, db: Annotate
     status_code=status.HTTP_200_OK,
 )
 async def update_wallet_endpoint(
-    wallet_id: int,
+    wallet_id: PathId,
     wallet_data: WalletUpdate,
     current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
