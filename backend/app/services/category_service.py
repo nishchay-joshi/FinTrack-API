@@ -1,11 +1,12 @@
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.category_model import Category
 from app.models.transaction_model import Transaction
 from app.models.user_model import User
 from app.schemas.category_schema import CategoryCreate, CategoryUpdate
+from app.services.name_service import ensure_name_available
 
 
 async def create_category(
@@ -13,17 +14,13 @@ async def create_category(
     current_user: User,
     db: AsyncSession,
 ):
-    result = await db.execute(
-        select(Category).where(Category.user_id == current_user.id,
-            func.lower(Category.name) == func.lower(category_data.name),
-        )
+    await ensure_name_available(
+        Category,
+        category_data.name,
+        current_user,
+        db,
+        detail="Category already exists.",
     )
-
-    if result.scalars().first():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Category already exists.",
-        )
 
     category = Category(
         user_id=current_user.id,
@@ -116,19 +113,14 @@ async def update_category(
         )
 
     if "name" in updated_fields:
-        result = await db.execute(
-            select(Category).where(
-                Category.user_id == current_user.id,
-                func.lower(Category.name) == func.lower(updated_fields["name"]),
-                Category.id != category.id,
-            )
+        await ensure_name_available(
+            Category,
+            updated_fields["name"],
+            current_user,
+            db,
+            detail="Category already exists.",
+            exclude_id=category.id,
         )
-
-        if result.scalars().first():
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Category already exists.",
-            )
 
     for field, value in updated_fields.items():
         setattr(category, field, value)

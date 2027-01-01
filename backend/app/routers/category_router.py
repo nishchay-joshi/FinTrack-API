@@ -3,6 +3,7 @@ from fastapi import APIRouter, status, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_db
+from app.schemas.common import PathId
 from app.schemas.category_schema import CategoryCreate, CategoryResponse, CategoryUpdate
 from app.services.category_service import create_category, get_all_categories, delete_category, update_category
 from app.core.auth import CurrentUser
@@ -28,7 +29,7 @@ async def get_categories(user: CurrentUser, db: Annotated[AsyncSession, Depends(
 
 @router.delete("/{category_id}",
                status_code=status.HTTP_204_NO_CONTENT)
-async def delete_category_endpoint(category_id: int, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+async def delete_category_endpoint(category_id: PathId, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     await delete_category(category_id, user, db)
 
 
@@ -37,7 +38,7 @@ async def delete_category_endpoint(category_id: int, user: CurrentUser, db: Anno
     status_code=status.HTTP_200_OK,
 )
 async def update_category_endpoint(
-    category_id: int,
+    category_id: PathId,
     category_data: CategoryUpdate,
     current_user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],

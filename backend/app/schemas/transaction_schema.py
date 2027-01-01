@@ -3,33 +3,40 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import TransactionType
+from app.schemas.common import DbId, Note
 
 
 class TransactionCreate(BaseModel):
-    wallet_id: int
-    category_id: int | None = None
-    amount: float = Field(gt=0)
+    wallet_id: DbId
+    category_id: DbId | None = None
+    amount: float = Field(gt=0, allow_inf_nan=False)
     transaction_type: TransactionType
-    note: str | None = None
+    note: Note = None
 
 
-class TransactionResponse(TransactionCreate):
+class TransactionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    wallet_id: int
+    category_id: int | None
+    amount: float
+    transaction_type: TransactionType
+    note: str | None
     timestamp: datetime
 
 
 class TransactionUpdate(BaseModel):
-    wallet_id: int | None = None
-    category_id: int | None = None
-    amount: float | None = Field(default=None, gt=0)
-    transaction_type: TransactionType | None = None
-    note: str | None = None
+    # Omitted fields are left unchanged; only category and note accept null.
+    wallet_id: DbId = None
+    category_id: DbId | None = None
+    amount: float = Field(default=None, gt=0, allow_inf_nan=False)
+    transaction_type: TransactionType = None
+    note: Note = None
 
 
 class TransferCreate(BaseModel):
-    source_wallet_id: int
-    destination_wallet_id: int
-    amount: float = Field(gt=0)
-    note: str | None = None
+    source_wallet_id: DbId
+    destination_wallet_id: DbId
+    amount: float = Field(gt=0, allow_inf_nan=False)
+    note: Note = None

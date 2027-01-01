@@ -3,6 +3,7 @@ from fastapi import APIRouter, status, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_db
+from app.schemas.common import PathId
 from app.schemas.transaction_schema import TransactionCreate, TransactionUpdate, TransactionResponse, TransferCreate
 from app.services.transaction_service import create_transaction, get_transactions, update_transaction, create_transfer
 from app.core.auth import CurrentUser
@@ -25,7 +26,7 @@ async def get_all_transactions(user: CurrentUser, db: Annotated[AsyncSession, De
 
 
 @router.patch("/{transaction_id}", response_model=TransactionResponse, status_code=status.HTTP_200_OK)
-async def update_transaction_endpoint(transaction_id: int,
+async def update_transaction_endpoint(transaction_id: PathId,
                                       transaction_data: TransactionUpdate,
                                       current_user: CurrentUser,
                                       db: Annotated[AsyncSession, Depends(get_db)]):

@@ -1,10 +1,11 @@
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select
 
 from app.models.wallet_model import Wallet
 from app.models.user_model import User
 from app.schemas.wallet_schema import WalletCreate, WalletUpdate
+from app.services.name_service import ensure_name_available
 
 
 async def create_wallet(
@@ -12,21 +13,14 @@ async def create_wallet(
     current_user: User,
     db: AsyncSession,
 ):
-
-    result = await db.execute(
-        select(Wallet).where(
-            Wallet.user_id == current_user.id,
-            func.lower(Wallet.name) == func.lower(wallet_data.name),
-        )
+    await ensure_name_available(
+        Wallet,
+        wallet_data.name,
+        current_user,
+        db,
+        detail="Wallet with that name already exists",
+        status_code=status.HTTP_400_BAD_REQUEST,
     )
-    existing_named_wallet = result.scalars().first()
-
-    if existing_named_wallet:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Wallet with that name already exists",
-        )
-
 
     new_wallet = Wallet(
         user_id=current_user.id,
@@ -108,6 +102,17 @@ async def update_wallet(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No data sent.",
+        )
+
+    if "name" in updated_fields:
+        await ensure_name_available(
+            Wallet,
+            updated_fields["name"],
+            current_user,
+            db,
+            detail="Wallet with that name already exists",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            exclude_id=wallet.id,
         )
 
     for field, value in updated_fields.items():
