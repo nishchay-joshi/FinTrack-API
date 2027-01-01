@@ -1,7 +1,7 @@
 """rename wallet_type to description
 
 Revision ID: bf40a4e7aeb1
-Revises:
+Revises: 3c1f0a9d2e57
 Create Date: 2026-07-14 18:16:55.178770
 """
 
@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "bf40a4e7aeb1"
-down_revision: Union[str, Sequence[str], None] = None
+down_revision: Union[str, Sequence[str], None] = "3c1f0a9d2e57"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
