@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import api from "../../services/api";
+import { useSubmit } from "../../hooks/useSubmit";
 import "../../styles/modal.css";
 
 function TransactionModal({
-    isOpen,
     onClose,
     onSuccess,
     wallets,
@@ -11,47 +11,32 @@ function TransactionModal({
     transaction = null,
 }) {
 
-    const [walletId, setWalletId] = useState("");
-    const [categoryId, setCategoryId] = useState("");
-    const [amount, setAmount] = useState("");
-    const [transactionType, setTransactionType] = useState("expense");
-    const [note, setNote] = useState("");
-    const [loading, setLoading] = useState(false);
+    const [walletId, setWalletId] = useState(
+        transaction?.wallet_id ?? wallets[0]?.id ?? ""
+    );
+    const [categoryId, setCategoryId] = useState(
+        transaction?.category_id ?? categories[0]?.id ?? ""
+    );
+    const [amount, setAmount] = useState(transaction?.amount ?? "");
+    const [transactionType, setTransactionType] = useState(
+        transaction?.transaction_type ?? "expense"
+    );
+    const [note, setNote] = useState(transaction?.note ?? "");
+    const { saving, error, setError, submit } = useSubmit();
 
-    useEffect(() => {
-
-        if (!isOpen) return;
-        if (transaction) {
-            setWalletId(transaction.wallet_id);
-            setCategoryId(transaction.category_id ?? "");
-            setAmount(transaction.amount);
-            setTransactionType(transaction.transaction_type);
-            setNote(transaction.note ?? "");
-        } else {
-            setWalletId(wallets[0]?.id ?? "");
-            setCategoryId(categories[0]?.id ?? "");
-            setAmount("");
-            setTransactionType("expense");
-            setNote("");
-        }
-    }, [transaction, wallets, categories, isOpen]);
-
-    useEffect(() => {
-        if (transactionType !== "expense") {
-            setCategoryId("");
-        } else if (!categoryId && categories.length > 0) {
-            setCategoryId(categories[0].id);
-        }
-    }, [transactionType, categories]);
-
-    async function handleSubmit(event) {
+    function handleSubmit(event) {
         event.preventDefault();
 
-        if (transactionType === "expense" && !categoryId) {
-            alert("Please select a category.");
+        if (!walletId) {
+            setError("Create a wallet first.");
             return;
         }
-        setLoading(true);
+
+        if (transactionType === "expense" && !categoryId) {
+            setError("Create a category first to record expenses.");
+            return;
+        }
+
         const payload = {
             wallet_id: Number(walletId),
             category_id: transactionType === "expense" ? Number(categoryId) : null,
@@ -60,26 +45,16 @@ function TransactionModal({
             note,
         };
 
-        try {
+        submit(async () => {
             if (transaction) {
-                await api.patch(`/api/transaction/${transaction.id}`,
-                    payload,
-                );
+                await api.patch(`/api/transaction/${transaction.id}`, payload);
             } else {
-                await api.post("/api/transaction/",
-                    payload,
-                );
+                await api.post("/api/transaction/", payload);
             }
-            await onSuccess();
+            onSuccess();
             onClose();
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
+        });
     }
-
-    if (!isOpen) return null;
 
     return (
         <div
@@ -121,7 +96,8 @@ function TransactionModal({
                             </label>
                             <input
                                 type="number"
-                                min="0"
+                                min="0.01"
+                                max="9999999999.99"
                                 step="0.01"
                                 value={amount}
                                 onChange={(event) =>
@@ -184,8 +160,10 @@ function TransactionModal({
                                 setNote(event.target.value)
                             }
                             placeholder="Optional"
+                            maxLength={50}
                         />
                     </div>
+                    {error && <p className="form-error" role="alert">{error}</p>}
                     <div className="modal-actions">
                         <button
                             type="button"
@@ -197,9 +175,9 @@ function TransactionModal({
                         <button
                             type="submit"
                             className="primary-btn"
-                            disabled={loading}
+                            disabled={saving}
                         >
-                            {loading ? "Saving..."
+                            {saving ? "Saving..."
                                 : transaction ? "Save Changes" : "Add Transaction"}
                         </button>
                     </div>

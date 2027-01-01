@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { getAmountSign } from "../../utils/transactions";
 import "../../styles/dashboard.css";
 
 function RecentTransactions({ transactions, wallets }) {
@@ -50,11 +51,7 @@ function RecentTransactions({ transactions, wallets }) {
                             <span
                                 className={`transaction-amount ${transaction.transaction_type}`}
                             >
-                                {transaction.transaction_type === "expense"
-                                    ? "-"
-                                    : transaction.transaction_type === "income"
-                                        ? "+"
-                                        : "⇄"}
+                                {getAmountSign(transaction)}
                                 ₹{Number(transaction.amount).toLocaleString("en-IN")}
                             </span>
                         </div>

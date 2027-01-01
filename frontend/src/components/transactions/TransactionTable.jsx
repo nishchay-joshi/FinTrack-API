@@ -1,10 +1,12 @@
-import { Pencil } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
+import { getAmountSign } from "../../utils/transactions";
 
 function TransactionTable({
     transactions,
     walletLookup,
     categoryLookup,
     onEdit,
+    onDelete,
 }) {
 
     if (transactions.length === 0) {
@@ -21,7 +23,9 @@ function TransactionTable({
             return "Income";
         }
         if (transaction.transaction_type === "transfer") {
-            return "Transfer";
+            return transaction.transfer_direction === "in"
+                ? "Transfer in"
+                : "Transfer out";
         }
         return categoryLookup[transaction.category_id] ?? "-";
     }
@@ -53,17 +57,29 @@ function TransactionTable({
                     <span
                         className={`transaction-amount ${transaction.transaction_type}`}
                     >
-                        ₹{Number(transaction.amount).toLocaleString("en-IN")}
+                        {getAmountSign(transaction)}₹{Number(transaction.amount).toLocaleString("en-IN")}
                     </span>
                     <span className="transaction-date">
                         {new Date(transaction.timestamp).toLocaleDateString("en-IN")}
                     </span>
-                    <button
-                        className="edit-transaction-btn"
-                        onClick={() => onEdit(transaction)}
-                    >
-                        <Pencil size={18} />
-                    </button>
+                    <div className="transaction-actions">
+                        {transaction.transaction_type !== "transfer" && (
+                            <button
+                                className="edit-transaction-btn"
+                                onClick={() => onEdit(transaction)}
+                                title="Edit transaction"
+                            >
+                                <Pencil size={18} />
+                            </button>
+                        )}
+                        <button
+                            className="delete-transaction-btn"
+                            onClick={() => onDelete(transaction)}
+                            title="Delete transaction"
+                        >
+                            <Trash2 size={18} />
+                        </button>
+                    </div>
                 </div>
             ))}
         </div>
