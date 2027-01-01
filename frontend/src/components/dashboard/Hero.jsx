@@ -9,17 +9,17 @@ function Hero() {
     const [username, setUsername] = useState("");
 
     useEffect(() => {
+        async function getCurrentUser() {
+            try {
+                const response = await api.get("/api/auth/me");
+                setUsername(response.data.username);
+            } catch (error) {
+                console.error(error);
+            }
+        }
+
         getCurrentUser();
     }, []);
-
-    async function getCurrentUser() {
-        try {
-            const response = await api.get("/api/auth/me");
-            setUsername(response.data.username);
-        } catch (error) {
-            console.error(error);
-        }
-    }
 
     function getGreeting() {
         const hour = new Date().getHours();

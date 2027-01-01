@@ -1,36 +1,21 @@
-import { useEffect, useState } from "react";
-
 import api from "../services/api";
+import { useFetch } from "../hooks/useFetch";
+import PageStatus from "../components/common/PageStatus";
 import ProfileHero from "../components/profile/ProfileHero";
 import ProfileStats from "../components/profile/ProfileStats";
 import "../styles/profile.css";
 
+async function fetchProfile() {
+    const response = await api.get("/api/profile/");
+    return response.data;
+}
+
 function Profile() {
-    const [profile, setProfile] = useState(null);
-    const [loading, setLoading] = useState(true);
 
-    async function getProfile() {
-        try {
-            setLoading(true);
-            const response = await api.get("/api/profile/");
-            setProfile(response.data);
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
-    }
+    const { data: profile, error, reload } = useFetch(fetchProfile);
 
-    useEffect(() => {
-        getProfile();
-    }, []);
-
-    if (loading) {
-        return (
-            <div className="profile-loading">
-                Loading profile...
-            </div>
-        );
+    if (!profile) {
+        return <PageStatus error={error} onRetry={reload} />;
     }
 
     return (
